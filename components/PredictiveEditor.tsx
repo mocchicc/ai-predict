@@ -189,11 +189,34 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     if (!prediction || isIMEComposing) {
       return content;
     }
-    return content + prediction;
+    return (
+      <>
+        {content}
+        <span className="prediction-text">{prediction}</span>
+      </>
+    );
   };
 
   return (
     <div className="editor-container">
+      <style jsx>{`
+        .prediction-text {
+          color: #999;
+          opacity: 0.8;
+          pointer-events: none;
+        }
+        .editor {
+          white-space: pre-wrap;
+          word-break: break-word;
+          min-height: 200px;
+          padding: 1rem;
+          border: 1px solid #e2e8f0;
+          border-radius: 0.5rem;
+          outline: none;
+          background: white;
+        }
+      `}</style>
+
       <div className="flex justify-between items-center mb-4">
         <h2 className="text-xl font-semibold">AIPredict エディタ</h2>
         <div className="flex items-center gap-4">
