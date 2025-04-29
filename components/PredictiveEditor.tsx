@@ -1,7 +1,24 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { MarkdownPreview } from './MarkdownPreview';
 
 interface PredictiveEditorProps {
   initialContent?: string;
+}
+
+// ローカルストレージ関連の関数
+const LOCAL_STORAGE_KEY = 'aipredict-content';
+
+function saveToLocalStorage(content: string) {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(LOCAL_STORAGE_KEY, content);
+  }
+}
+
+function getFromLocalStorage(): string {
+  if (typeof window !== 'undefined') {
+    return localStorage.getItem(LOCAL_STORAGE_KEY) || '';
+  }
+  return '';
 }
 
 // 予測テキスト取得用の関数
@@ -43,12 +60,34 @@ async function fetchPrediction(text: string): Promise<string> {
 }
 
 export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps) {
-  const [content, setContent] = useState(initialContent);
+  // ローカルストレージから初期コンテンツを取得
+  const [content, setContent] = useState('');
   const [prediction, setPrediction] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isIMEComposing, setIsIMEComposing] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const [markdown, setMarkdown] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+
+  // 初期化時にローカルストレージから内容を読み込み
+  useEffect(() => {
+    const savedContent = getFromLocalStorage();
+    if (savedContent) {
+      setContent(savedContent);
+      
+      // エディタに内容を反映
+      if (editorRef.current) {
+        editorRef.current.innerText = savedContent;
+      }
+    }
+  }, []);
+
+  // コンテンツが変更されたらローカルストレージに保存
+  useEffect(() => {
+    if (content) {
+      saveToLocalStorage(content);
+    }
+  }, [content]);
 
   // 予測テキスト取得関数
   const getPrediction = async (text: string) => {
@@ -84,14 +123,14 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   }, [content, isIMEComposing]);
 
   // テキスト入力ハンドラー
-  const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
+  const handleInput = (e: any) => {
     if (!isIMEComposing) {
       setContent(e.currentTarget.innerText);
     }
   };
 
   // キー押下ハンドラー
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleKeyDown = (e: any) => {
     if ((e.key === 'Tab' || e.key === 'Enter') && prediction && !isIMEComposing) {
       e.preventDefault();
       setContent(content + prediction);
@@ -111,9 +150,19 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
 
   // IME 入力検出ハンドラー
   const handleCompositionStart = () => setIsIMEComposing(true);
-  const handleCompositionEnd = (e: React.CompositionEvent) => {
+  const handleCompositionEnd = (e: any) => {
     setIsIMEComposing(false);
     setContent(e.currentTarget.innerText);
+  };
+
+  // テキストをクリアする
+  const clearText = () => {
+    setContent('');
+    setPrediction('');
+    if (editorRef.current) {
+      editorRef.current.innerText = '';
+    }
+    localStorage.removeItem(LOCAL_STORAGE_KEY);
   };
 
   return (
@@ -125,35 +174,67 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             <div className={`w-3 h-3 rounded-full mr-2 ${isLoading ? 'bg-yellow-400' : 'bg-green-500'}`}></div>
             <span className="text-sm">{isLoading ? '予測中...' : '準備完了'}</span>
           </div>
-          <label className="inline-flex items-center cursor-pointer">
-            <input 
-              type="checkbox" 
-              className="sr-only peer"
-              checked={markdown}
-              onChange={() => setMarkdown(!markdown)}
-            />
-            <div className="relative w-11 h-6 bg-gray-200 rounded-full peer peer-checked:bg-blue-600 peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
-            <span className="ml-2 text-sm font-medium">マークダウン</span>
-          </label>
+          <div className="flex gap-2">
+            <label className="inline-flex items-center cursor-pointer">
+              <input 
+                type="checkbox" 
+                className="sr-only peer"
+                checked={markdown}
+                onChange={() => setMarkdown(!markdown)}
+              />
+              <div className="relative w-11 h-6 bg-gray-200 rounded-full peer peer-checked:bg-blue-600 peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
+              <span className="ml-2 text-sm font-medium">マークダウン</span>
+            </label>
+            {markdown && (
+              <label className="inline-flex items-center cursor-pointer">
+                <input 
+                  type="checkbox" 
+                  className="sr-only peer"
+                  checked={showPreview}
+                  onChange={() => setShowPreview(!showPreview)}
+                />
+                <div className="relative w-11 h-6 bg-gray-200 rounded-full peer peer-checked:bg-blue-600 peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
+                <span className="ml-2 text-sm font-medium">プレビュー</span>
+              </label>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="relative mb-4">
-        <div
-          ref={editorRef}
-          className="editor"
-          contentEditable
-          suppressContentEditableWarning
-          onInput={handleInput}
-          onKeyDown={handleKeyDown}
-          onCompositionStart={handleCompositionStart}
-          onCompositionEnd={handleCompositionEnd}
-        ></div>
-        {prediction && !isIMEComposing && (
-          <div className="absolute bottom-4 left-4 text-sm text-gray-500">
-            <span>Tab/Enterキーで "{prediction}" を入力</span>
+      <div className={`${showPreview && markdown ? 'flex gap-4' : ''}`}>
+        <div className={`relative mb-4 ${showPreview && markdown ? 'w-1/2' : 'w-full'}`}>
+          <div
+            ref={editorRef}
+            className="editor"
+            contentEditable
+            suppressContentEditableWarning
+            onInput={handleInput}
+            onKeyDown={handleKeyDown}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
+          ></div>
+          {prediction && !isIMEComposing && (
+            <div className="absolute bottom-4 left-4 text-sm text-gray-500">
+              <span>Tab/Enterキーで "{prediction}" を入力</span>
+            </div>
+          )}
+        </div>
+
+        {showPreview && markdown && (
+          <div className="w-1/2 border rounded-lg p-4 overflow-auto">
+            <MarkdownPreview markdown={content} />
           </div>
         )}
+      </div>
+
+      <div className="flex justify-between items-center mt-4 mb-2">
+        <div></div>
+        <button
+          onClick={clearText}
+          className="bg-red-100 text-red-600 hover:bg-red-200 px-3 py-1 rounded-md text-sm font-medium"
+        >
+          テキストをクリア
+        </button>
       </div>
 
       <div className="text-sm text-gray-600 dark:text-gray-300 space-y-2">
