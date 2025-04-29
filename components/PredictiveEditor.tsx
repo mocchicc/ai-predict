@@ -325,11 +325,11 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       // - コンテンツが空の場合
       // - IME変換中の場合
       // - 改行で終わる場合
-      // - 句読点で終わる場合（文が完結していると考える）
+      // - 文末記号で終わる場合（「、」と「,」は除外）
       const endsWithNewline = content.endsWith('\n');
-      const endsWithPunctuation = /[.。!?！？、,]$/.test(content);
+      const endsWithSentenceEnd = /[.。!?！？]$/.test(content); // 「、」と「,」を除外
       
-      if (content && !isIMEComposing && !endsWithNewline && !endsWithPunctuation) {
+      if (content && !isIMEComposing && !endsWithNewline && !endsWithSentenceEnd) {
         // 前のリクエストがあればキャンセル
         abortControllerRef.current?.abort();
         // 新しいAbortControllerを作成
