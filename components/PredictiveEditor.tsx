@@ -119,32 +119,20 @@ function getCaretInfo(editableDiv: HTMLDivElement | null): {textBefore: string, 
   if (!selection || selection.rangeCount === 0) return {textBefore: '', textAfter: '', caretOffset: 0};
   const range = selection.getRangeAt(0);
   if (!range.collapsed) return {textBefore: '', textAfter: '', caretOffset: 0};
-  // contentEditable直下のテキストノードを結合
-  let caretOffset = 0;
+  // contentEditable全体をRangeで分割して取得
   let textBefore = '';
   let textAfter = '';
-  let found = false;
-  function walk(node: Node) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      if (!found && node === range.startContainer) {
-        textBefore += node.textContent?.slice(0, range.startOffset) ?? '';
-        textAfter = (node.textContent?.slice(range.startOffset) ?? '') + textAfter;
-        caretOffset += range.startOffset;
-        found = true;
-      } else if (!found) {
-        textBefore += node.textContent ?? '';
-        caretOffset += node.textContent?.length ?? 0;
-      } else {
-        textAfter += node.textContent ?? '';
-      }
-    } else {
-      for (let i = 0; i < node.childNodes.length; i++) {
-        walk(node.childNodes[i]);
-      }
-    }
+  if (editableDiv && range) {
+    const preRange = document.createRange();
+    preRange.selectNodeContents(editableDiv);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    textBefore = preRange.toString();
+    const postRange = document.createRange();
+    postRange.selectNodeContents(editableDiv);
+    postRange.setStart(range.startContainer, range.startOffset);
+    textAfter = postRange.toString();
   }
-  walk(editableDiv);
-  return {textBefore, textAfter, caretOffset};
+  return {textBefore, textAfter, caretOffset: textBefore.length};
 }
 
 export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps) {
