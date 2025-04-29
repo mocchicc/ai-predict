@@ -112,6 +112,41 @@ function toUSD(usd: number): string {
   return `$${usd.toFixed(8)}`;
 }
 
+// キャレット位置取得ヘルパー
+function getCaretInfo(editableDiv: HTMLDivElement | null): {textBefore: string, textAfter: string, caretOffset: number} {
+  if (!editableDiv) return {textBefore: '', textAfter: '', caretOffset: 0};
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return {textBefore: '', textAfter: '', caretOffset: 0};
+  const range = selection.getRangeAt(0);
+  if (!range.collapsed) return {textBefore: '', textAfter: '', caretOffset: 0};
+  // contentEditable直下のテキストノードを結合
+  let caretOffset = 0;
+  let textBefore = '';
+  let textAfter = '';
+  let found = false;
+  function walk(node: Node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!found && node === range.startContainer) {
+        textBefore += node.textContent?.slice(0, range.startOffset) ?? '';
+        textAfter = (node.textContent?.slice(range.startOffset) ?? '') + textAfter;
+        caretOffset += range.startOffset;
+        found = true;
+      } else if (!found) {
+        textBefore += node.textContent ?? '';
+        caretOffset += node.textContent?.length ?? 0;
+      } else {
+        textAfter += node.textContent ?? '';
+      }
+    } else {
+      for (let i = 0; i < node.childNodes.length; i++) {
+        walk(node.childNodes[i]);
+      }
+    }
+  }
+  walk(editableDiv);
+  return {textBefore, textAfter, caretOffset};
+}
+
 export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps) {
   // ローカルストレージから初期コンテンツを取得
   const [content, setContent] = useState('');
@@ -150,14 +185,20 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     }
   }, [content]);
 
-  // 予測テキスト取得関数 (AbortSignalを受け取る)
+  // キャレット直前までのテキストで予測
   const getPrediction = async (requestText: string, signal: AbortSignal) => {
     // リクエスト開始前にAbortされていないか確認
     if (signal.aborted) return;
 
     try {
       setIsLoading(true);
-      const result = await fetchPrediction(requestText, signal);
+      let currentText = content;
+      // キャレット直前までのテキストを取得
+      if (editorRef.current) {
+        const caretInfo = getCaretInfo(editorRef.current);
+        currentText = caretInfo.textBefore;
+      }
+      const result = await fetchPrediction(currentText, signal);
       const fullPredictionText = result.prediction;
       setUsage(result.usage);
 
@@ -169,7 +210,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       }
 
       // ★関連性チェック: 現在のcontentがリクエスト時のテキストで始まっているか？
-      if (!content.startsWith(requestText)) {
+      if (!content.startsWith(currentText)) {
         setPrediction(''); // 関連性がなければ表示しない
         setUsage(undefined);
         return;
@@ -191,7 +232,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
               prompt_tokens: result.usage?.prompt_tokens ?? 0,
               completion_tokens: result.usage?.completion_tokens ?? 0,
               total_tokens: result.usage?.total_tokens ?? 0,
-              prompt: requestText
+              prompt: currentText
             }
           ]);
           setUsageTotal(prev => ({

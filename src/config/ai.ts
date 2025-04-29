@@ -7,7 +7,7 @@ export interface AIConfig {
 
 const aiConfig: AIConfig = {
   // TODO: 適切なモデル名を設定してください
-  modelName: process.env.AI_MODEL_NAME || 'gpt-3.5-turbo', // デフォルトをgpt-3.5-turboに戻しておく 
+  modelName: process.env.AI_MODEL_NAME || 'gpt-4.1-mini', // デフォルトをgpt-3.5-turboに戻しておく 
   
   // TODO: アプリケーションに合わせたプロンプトテンプレートを調整してください
   promptTemplate: `以下のテキストの自然な続きを生成してください。続きは1文程度で、簡潔に。
@@ -18,10 +18,10 @@ const aiConfig: AIConfig = {
 続き:`, 
   
   // TODO: 最適なtemperature値を試してください (例: 0.5 ~ 0.8)
-  temperature: parseFloat(process.env.AI_TEMPERATURE || '0.7'), 
+  temperature: parseFloat(process.env.AI_TEMPERATURE || '0.9'), 
   
   // TODO: 適切な最大トークン数を試してください (例: 50 ~ 150)
-  maxTokens: parseInt(process.env.AI_MAX_TOKENS || '100', 10),
+  maxTokens: parseInt(process.env.AI_MAX_TOKENS || '70', 10),
 };
 
 export default aiConfig; 
