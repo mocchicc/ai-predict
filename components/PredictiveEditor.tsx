@@ -248,7 +248,16 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       // リクエストテキストを保存
       lastRequestTextRef.current = content;
       
-      const result = await fetchPrediction(content, signal, modelName, temperature);
+      // 最後の数文字を強調するために、最後の段落か文を取得する
+      let contextText = content;
+      // 最後の数行（最大3行）を抽出して強調
+      const lines = content.split('\n');
+      const recentLines = lines.slice(-3).join('\n');
+      
+      // 文脈重視のリクエスト文を作成
+      const enhancedText = content + "\n\n[直前の文脈: " + recentLines.slice(-150) + "]";
+      
+      const result = await fetchPrediction(enhancedText, signal, modelName, temperature);
       const fullPredictionText = result.prediction;
       setUsage(result.usage);
 
@@ -312,10 +321,15 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     }
 
     const timer = setTimeout(() => {
-      // 改行で終わる場合は予測を出さない
+      // 以下の場合は予測しない:
+      // - コンテンツが空の場合
+      // - IME変換中の場合
+      // - 改行で終わる場合
+      // - 句読点で終わる場合（文が完結していると考える）
       const endsWithNewline = content.endsWith('\n');
+      const endsWithPunctuation = /[.。!?！？、,]$/.test(content);
       
-      if (content && !isIMEComposing && !endsWithNewline) {
+      if (content && !isIMEComposing && !endsWithNewline && !endsWithPunctuation) {
         // 前のリクエストがあればキャンセル
         abortControllerRef.current?.abort();
         // 新しいAbortControllerを作成

@@ -71,10 +71,11 @@ export const getModelConfig = (modelName: string): AIModelConfig => {
 // 設定オブジェクト
 const aiConfig: AIConfig = {
   // デフォルトモデル名
-  modelName: process.env.AI_MODEL_NAME || 'gpt-3.5-turbo',
+  modelName: process.env.AI_MODEL_NAME || 'gpt-4.1-mini', //人間以外は変更しないこと
   
   // プロンプトテンプレート
-  promptTemplate: `以下のテキストの自然な続きを生成してください。続きは1文程度で、簡潔に。
+  promptTemplate: `以下のテキスト（特に最後の文や段落）の直接的な続きを生成してください。
+文脈を適切に理解し、直前の内容と自然につながる短い文（1文）を生成してください。
 
 テキスト:
 {text}
