@@ -119,7 +119,13 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       const fullPredictionText = await fetchPrediction(text);
       // 予測テキストを短縮してからセットする
       const truncatedPrediction = truncatePrediction(fullPredictionText);
-      setPrediction(truncatedPrediction);
+      
+      // 現在のコンテンツの末尾と予測が同じ場合は表示しない
+      if (content.endsWith(truncatedPrediction.trim())) {
+        setPrediction('');
+      } else {
+        setPrediction(truncatedPrediction);
+      }
     } catch (error) {
       console.error('Prediction error:', error);
     } finally {
