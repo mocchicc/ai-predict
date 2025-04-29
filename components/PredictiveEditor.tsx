@@ -22,7 +22,16 @@ function getFromLocalStorage(): string {
 }
 
 // 予測テキスト取得用の関数 (AbortSignalを受け取るように変更)
-async function fetchPrediction(text: string, signal: AbortSignal): Promise<string> {
+type FetchPredictionResult = {
+  prediction: string;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+};
+
+async function fetchPrediction(text: string, signal: AbortSignal): Promise<FetchPredictionResult> {
   try {
     // ローカル開発環境かどうかを判断
     // 静的なHTMLとして書き出す場合は、APIではなくダミーデータを使用
@@ -42,7 +51,7 @@ async function fetchPrediction(text: string, signal: AbortSignal): Promise<strin
       }
 
       const data = await response.json();
-      return data.prediction;
+      return { prediction: data.prediction, usage: data.usage };
     } else {
       // 静的ファイルの場合は、ダミーデータを返す (ここもAbortを考慮できるとなお良いが、一旦省略)
       await new Promise(resolve => setTimeout(resolve, 100)); // ダミーの遅延
@@ -54,15 +63,15 @@ async function fetchPrediction(text: string, signal: AbortSignal): Promise<strin
         'この技術によって、執筆作業が大幅に効率化されます。'
       ];
       const randomIndex = Math.floor(Math.random() * dummyResponses.length);
-      return dummyResponses[randomIndex];
+      return { prediction: dummyResponses[randomIndex] };
     }
   } catch (error: any) {
     if (error.name === 'AbortError') {
       console.log('Fetch aborted');
-      return ''; // Abortされた場合は空文字を返す
+      return { prediction: '' };
     }
     console.error('Prediction error:', error);
-    return '';
+    return { prediction: '' };
   }
 }
 
@@ -94,6 +103,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const [showPreview, setShowPreview] = useState(false);
   const predictionAcceptedRef = useRef(false); // 予測を受け入れた直後かのフラグ
   const abortControllerRef = useRef<AbortController | null>(null); // AbortControllerを保持するRef
+  const [usage, setUsage] = useState<FetchPredictionResult['usage']>();
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -121,17 +131,21 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
 
     try {
       setIsLoading(true);
-      const fullPredictionText = await fetchPrediction(requestText, signal);
+      const result = await fetchPrediction(requestText, signal);
+      const fullPredictionText = result.prediction;
+      setUsage(result.usage);
 
       // レスポンス取得後にもAbortされていないか確認
       if (signal.aborted || !fullPredictionText) {
         setPrediction('');
+        setUsage(undefined);
         return;
       }
 
       // ★関連性チェック: 現在のcontentがリクエスト時のテキストで始まっているか？
       if (!content.startsWith(requestText)) {
         setPrediction(''); // 関連性がなければ表示しない
+        setUsage(undefined);
         return;
       }
 
@@ -140,6 +154,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       // 繰り返しチェック (既存)
       if (content.endsWith(truncatedPrediction.trim())) {
         setPrediction('');
+        setUsage(undefined);
       } else {
         setPrediction(truncatedPrediction);
       }
@@ -147,6 +162,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       if (error.name !== 'AbortError') {
         console.error('Prediction error in getPrediction:', error);
         setPrediction(''); // Abort以外のエラーで予測をクリア
+        setUsage(undefined);
       }
     } finally {
       // Abortされていなければローディング解除
@@ -372,6 +388,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       <div className="text-sm text-gray-600 dark:text-gray-300 space-y-2">
         <p>💡 <strong>ヒント:</strong> 文章を入力すると、AIが続きを予測します。</p>
         <p>💡 <strong>操作方法:</strong> Tab または Enter キーで予測テキストを挿入できます。</p>
+        {usage && (
+          <div className="mt-2 p-2 bg-gray-50 dark:bg-gray-800 rounded border text-xs">
+            <div>🔎 <strong>トークン使用量</strong></div>
+            <div>プロンプト: {usage.prompt_tokens} / 生成: {usage.completion_tokens} / 合計: {usage.total_tokens}</div>
+          </div>
+        )}
         {markdown && (
           <div className="mt-4 p-3 bg-gray-100 dark:bg-gray-700 rounded">
             <h3 className="font-medium mb-2">マークダウン記法:</h3>

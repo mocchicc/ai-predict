@@ -6,6 +6,11 @@ import aiConfig from '../../src/config/ai';
 type Data = {
   prediction: string;
   error?: string;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
 };
 
 // OpenAI APIクライアントの初期化
@@ -48,7 +53,13 @@ export default async function handler(
     });
 
     const prediction = completion.choices[0]?.message.content?.trim() || '';
-    res.status(200).json({ prediction });
+    // usage情報を取得
+    const usage = completion.usage ? {
+      prompt_tokens: completion.usage.prompt_tokens,
+      completion_tokens: completion.usage.completion_tokens,
+      total_tokens: completion.usage.total_tokens
+    } : undefined;
+    res.status(200).json({ prediction, usage });
   } catch (error) {
     console.error('OpenAI API error:', error);
     res.status(500).json({ prediction: '', error: '予測生成中にエラーが発生しました' });
