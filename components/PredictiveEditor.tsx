@@ -184,19 +184,6 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     localStorage.removeItem(LOCAL_STORAGE_KEY);
   };
 
-  // 予測テキストを表示するためのHTMLを生成
-  const renderContentWithPrediction = () => {
-    if (!prediction || isIMEComposing) {
-      return content;
-    }
-    return (
-      <>
-        {content}
-        <span className="prediction-text">{prediction}</span>
-      </>
-    );
-  };
-
   return (
     <div className="editor-container">
       <style jsx>{`
@@ -262,8 +249,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             onKeyDown={handleKeyDown}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
-            dangerouslySetInnerHTML={{ __html: renderContentWithPrediction() }}
-          ></div>
+          >
+            {content}
+            {prediction && !isIMEComposing && (
+              <span className="prediction-text">{prediction}</span>
+            )}
+          </div>
           {prediction && !isIMEComposing && (
             <div className="absolute bottom-4 left-4 text-sm text-gray-500">
               <span>Tab/Enterキーで予測を採用</span>
