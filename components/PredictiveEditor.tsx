@@ -137,13 +137,18 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   // 内容が変更されたときに予測を取得
   useEffect(() => {
     const timer = setTimeout(() => {
+      // 末尾が改行、半角スペース、全角スペースの場合は予測しない
+      const lastChar = content.slice(-1);
+      const shouldPreventPrediction = lastChar === '\n' || lastChar === ' ' || lastChar === '　';
+
       // 予測を受け入れた直後でなく、コンテンツがあり、IME入力中でない場合に予測取得
-      if (!predictionAcceptedRef.current && content && !isIMEComposing) {
+      if (!predictionAcceptedRef.current && content && !isIMEComposing && !shouldPreventPrediction) {
         getPrediction(content);
       } else if (predictionAcceptedRef.current) {
         // フラグが立っていたら、ここでリセットする
         predictionAcceptedRef.current = false;
       } else {
+        // 内容が空 or IME入力中 or 末尾が改行/スペースの場合も予測をクリア
         setPrediction('');
       }
     }, 500); // デバウンス処理
