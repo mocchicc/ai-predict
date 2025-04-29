@@ -124,10 +124,9 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
 
   // テキスト入力ハンドラー
   const handleInput = (e: any) => {
-    if (!isIMEComposing) {
-      const newContent = e.currentTarget.innerText;
-      setContent(newContent);
-    }
+    // IME入力中も含め、常にDOMのinnerTextをstateに同期させる
+    const newContent = e.currentTarget.innerText;
+    setContent(newContent);
   };
 
   // キー押下ハンドラー
@@ -147,7 +146,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const handleCompositionStart = () => setIsIMEComposing(true);
   const handleCompositionEnd = (e: any) => {
     setIsIMEComposing(false);
-    // IME確定後のテキストでコンテンツを更新
+    // IME入力完了後、最終的なテキストでコンテンツを更新
     setContent(e.currentTarget.innerText);
   };
 
