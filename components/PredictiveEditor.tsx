@@ -198,6 +198,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         const caretInfo = getCaretInfo(editorRef.current);
         currentText = caretInfo.textBefore;
       }
+      // 空文字の場合は予測しない
+      if (!currentText || currentText.trim() === '') {
+        setPrediction('');
+        setUsage(undefined);
+        return;
+      }
       const result = await fetchPrediction(currentText, signal);
       const fullPredictionText = result.prediction;
       setUsage(result.usage);
