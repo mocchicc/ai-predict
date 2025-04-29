@@ -201,6 +201,15 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           border-radius: 0.5rem;
           outline: none;
           background: white;
+          position: relative;
+        }
+        .prediction-overlay {
+          position: absolute;
+          left: 1rem;
+          top: 1rem;
+          pointer-events: none;
+          white-space: pre-wrap;
+          word-break: break-word;
         }
       `}</style>
 
@@ -251,10 +260,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             onCompositionEnd={handleCompositionEnd}
           >
             {content}
-            {prediction && !isIMEComposing && (
-              <span className="prediction-text">{prediction}</span>
-            )}
           </div>
+          {prediction && !isIMEComposing && (
+            <div className="prediction-overlay">
+              <span className="prediction-text">{prediction}</span>
+            </div>
+          )}
           {prediction && !isIMEComposing && (
             <div className="absolute bottom-4 left-4 text-sm text-gray-500">
               <span>Tab/Enterキーで予測を採用</span>
