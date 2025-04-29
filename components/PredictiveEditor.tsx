@@ -85,6 +85,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const editorRef = useRef<HTMLDivElement>(null);
   const [markdown, setMarkdown] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const predictionAcceptedRef = useRef(false); // 予測を受け入れた直後かのフラグ
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -136,8 +137,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   // 内容が変更されたときに予測を取得
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (content && !isIMEComposing) {
+      // 予測を受け入れた直後でなく、コンテンツがあり、IME入力中でない場合に予測取得
+      if (!predictionAcceptedRef.current && content && !isIMEComposing) {
         getPrediction(content);
+      } else if (predictionAcceptedRef.current) {
+        // フラグが立っていたら、ここでリセットする
+        predictionAcceptedRef.current = false;
       } else {
         setPrediction('');
       }
@@ -148,6 +153,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
 
   // テキスト入力ハンドラー
   const handleInput = (e: any) => {
+    predictionAcceptedRef.current = false; // ユーザー入力があったらフラグをリセット
     // DOM -> State の同期
     const newContent = e.currentTarget.innerText;
     setContent(newContent);
@@ -161,6 +167,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       const newContent = content + prediction;
       setContent(newContent);
       setPrediction('');
+      predictionAcceptedRef.current = true; // 予測を受け入れたフラグを立てる
       
       // State変更後にDOMも手動更新 & カーソル移動
       if (editorRef.current) {
@@ -179,6 +186,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   // IME 入力検出ハンドラー
   const handleCompositionStart = () => setIsIMEComposing(true);
   const handleCompositionEnd = (e: any) => {
+    predictionAcceptedRef.current = false; // ユーザー入力(確定)があったらフラグをリセット
     setIsIMEComposing(false);
     // IME入力完了後、最終的なテキストでコンテンツを更新 (DOM -> State)
     setContent(e.currentTarget.innerText);
