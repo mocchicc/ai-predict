@@ -277,12 +277,33 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
 
       const truncatedPrediction = truncatePrediction(fullPredictionText);
 
+      // 予測テキストが入力の末尾と重複していないか確認
+      // 重複がある場合は重複部分を削除して表示する
+      let cleanedPrediction = truncatedPrediction;
+      if (truncatedPrediction && content) {
+        // 入力テキストの末尾が予測テキストの先頭部分と一致するかチェック
+        let maxMatchLength = Math.min(content.length, truncatedPrediction.length);
+        let matchLength = 0;
+        
+        // 末尾から一致する最大の長さを見つける
+        for (let i = 1; i <= maxMatchLength; i++) {
+          if (content.endsWith(truncatedPrediction.substring(0, i))) {
+            matchLength = i;
+          }
+        }
+        
+        // 重複部分を削除
+        if (matchLength > 0) {
+          cleanedPrediction = truncatedPrediction.substring(matchLength);
+        }
+      }
+
       // 繰り返しチェック (既存)
-      if (content.endsWith(truncatedPrediction.trim())) {
+      if (content.endsWith(cleanedPrediction.trim())) {
         setPrediction('');
         setUsage(undefined);
       } else {
-        setPrediction(truncatedPrediction);
+        setPrediction(cleanedPrediction);
         // usage履歴に追加
         if (result.usage) {
           setUsageLog(prev => [
