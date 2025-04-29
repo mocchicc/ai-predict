@@ -457,6 +457,30 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     trackCursorPosition();
   };
 
+  // スクロール時にオーバーレイも同期させる
+  const handleScroll = () => {
+    // 予測オーバーレイを強制的に再レンダリングさせるため、
+    // ステートを更新せず直接DOMを操作
+    const overlay = document.querySelector('.prediction-overlay');
+    if (overlay && editorRef.current) {
+      (overlay as HTMLElement).style.top = `${editorRef.current.scrollTop}px`;
+    }
+  };
+
+  // スクロールイベントの登録と解除
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (editor) {
+      editor.addEventListener('scroll', handleScroll);
+    }
+    
+    return () => {
+      if (editor) {
+        editor.removeEventListener('scroll', handleScroll);
+      }
+    };
+  }, []);
+
   // テキストをクリアする
   const clearText = () => {
     setContent('');
@@ -497,6 +521,8 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           position: relative;
           line-height: 1.5;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          overflow: auto;
+          max-height: 50vh;
         }
         .prediction-overlay {
           position: absolute;
@@ -512,12 +538,15 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           line-height: 1.5;
           z-index: 10;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          box-sizing: border-box;
         }
         .invisible-content {
           visibility: hidden;
           white-space: pre-wrap;
+          word-break: break-word;
           line-height: 1.5;
           display: inline;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .prediction-container {
           display: inline;
@@ -663,7 +692,11 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             onCompositionEnd={handleCompositionEnd}
           />
           {prediction && !isIMEComposing && (
-            <div className="prediction-overlay">
+            <div className="prediction-overlay" style={{ 
+              top: `${editorRef.current?.scrollTop || 0}px`,
+              maxHeight: `${editorRef.current?.clientHeight || 0}px`,
+              overflow: 'hidden'
+            }}>
               <span className="invisible-content">{content}</span>
               <span className="prediction-container">
                 <span className="prediction-text">{prediction}</span>
