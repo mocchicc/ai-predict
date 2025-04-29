@@ -129,7 +129,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       const newContent = e.currentTarget.innerText;
       setContent(newContent);
       
-      // カーソル位置を更新
+      // カーソル位置を保存
       const selection = window.getSelection();
       if (selection && selection.rangeCount > 0) {
         const range = selection.getRangeAt(0);
@@ -148,14 +148,20 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         setContent(newContent);
         setPrediction('');
         
-        // カーソルを末尾に移動
+        // カーソルを予測テキストの末尾に移動
         if (editorRef.current) {
           const range = document.createRange();
           const sel = window.getSelection();
-          range.selectNodeContents(editorRef.current);
-          range.collapse(false);
+          const textNode = editorRef.current.firstChild || editorRef.current;
+          range.setStart(textNode, newContent.length);
+          range.setEnd(textNode, newContent.length);
           sel?.removeAllRanges();
           sel?.addRange(range);
+          
+          // 予測を一時的に無効化（ユーザーが次の入力を始めるまで）
+          setTimeout(() => {
+            setPrediction('');
+          }, 100);
         }
       }
     }
@@ -183,10 +189,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     if (!prediction || isIMEComposing) {
       return content;
     }
-
-    return (
-      content + prediction
-    );
+    return content + prediction;
   };
 
   return (
