@@ -792,6 +792,21 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
               <>
                 <div style={{margin:'8px 0'}}>
                   合計: 入力 {usageTotal.prompt} トークン / 出力 {usageTotal.completion} トークン / 合計 {usageTotal.total} トークン
+                  <div style={{fontSize:'12px',color:'#666',marginTop:'4px'}}>
+                    <strong>総料金: </strong>
+                    {(() => {
+                      // 全ログのトークン料金を合計
+                      let totalJPY = 0;
+                      usageLog.forEach(u => {
+                        const modelConfig = getModelConfig(u.modelName);
+                        const inputPrice = modelConfig.inputTokenPrice / 1_000_000; // 百万トークンあたりの価格を1トークンあたりに変換
+                        const outputPrice = modelConfig.outputTokenPrice / 1_000_000;
+                        totalJPY += u.prompt_tokens * inputPrice * USD_TO_JPY; // 入力トークン料金
+                        totalJPY += u.completion_tokens * outputPrice * USD_TO_JPY; // 出力トークン料金
+                      });
+                      return `¥${totalJPY.toFixed(4)}`;
+                    })()}
+                  </div>
                 </div>
                 <div className="mt-2">
                   {usageLog.map((u, i) => {
