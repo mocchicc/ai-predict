@@ -21,8 +21,8 @@ function getFromLocalStorage(): string {
   return '';
 }
 
-// 予測テキスト取得用の関数
-async function fetchPrediction(text: string): Promise<string> {
+// 予測テキスト取得用の関数 (AbortSignalを受け取るように変更)
+async function fetchPrediction(text: string, signal: AbortSignal): Promise<string> {
   try {
     // ローカル開発環境かどうかを判断
     // 静的なHTMLとして書き出す場合は、APIではなくダミーデータを使用
@@ -34,6 +34,7 @@ async function fetchPrediction(text: string): Promise<string> {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ text }),
+        signal, // AbortSignalをfetchに渡す
       });
 
       if (!response.ok) {
@@ -43,7 +44,9 @@ async function fetchPrediction(text: string): Promise<string> {
       const data = await response.json();
       return data.prediction;
     } else {
-      // 静的ファイルの場合は、ダミーデータを返す
+      // 静的ファイルの場合は、ダミーデータを返す (ここもAbortを考慮できるとなお良いが、一旦省略)
+      await new Promise(resolve => setTimeout(resolve, 100)); // ダミーの遅延
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       const dummyResponses = [
         'これからの時代には、AIと人間の協働が重要になります。',
         '文章作成の効率を飛躍的に高めることができるでしょう。',
@@ -53,7 +56,11 @@ async function fetchPrediction(text: string): Promise<string> {
       const randomIndex = Math.floor(Math.random() * dummyResponses.length);
       return dummyResponses[randomIndex];
     }
-  } catch (error) {
+  } catch (error: any) {
+    if (error.name === 'AbortError') {
+      console.log('Fetch aborted');
+      return ''; // Abortされた場合は空文字を返す
+    }
     console.error('Prediction error:', error);
     return '';
   }
@@ -86,6 +93,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const [markdown, setMarkdown] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const predictionAcceptedRef = useRef(false); // 予測を受け入れた直後かのフラグ
+  const abortControllerRef = useRef<AbortController | null>(null); // AbortControllerを保持するRef
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -106,54 +114,90 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     }
   }, [content]);
 
-  // 予測テキスト取得関数
-  const getPrediction = async (text: string) => {
-    if (text.trim() === '' || isIMEComposing) return;
+  // 予測テキスト取得関数 (AbortSignalを受け取る)
+  const getPrediction = async (requestText: string, signal: AbortSignal) => {
+    // リクエスト開始前にAbortされていないか確認
+    if (signal.aborted) return;
 
     try {
       setIsLoading(true);
-      
-      // APIコールを遅延させてスロットリングする
-      const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-      await delay(300); // 300ms間隔でAPIを呼び出す
+      const fullPredictionText = await fetchPrediction(requestText, signal);
 
-      const fullPredictionText = await fetchPrediction(text);
-      // 予測テキストを短縮してからセットする
+      // レスポンス取得後にもAbortされていないか確認
+      if (signal.aborted || !fullPredictionText) {
+        setPrediction('');
+        return;
+      }
+
+      // ★関連性チェック: 現在のcontentがリクエスト時のテキストで始まっているか？
+      if (!content.startsWith(requestText)) {
+        setPrediction(''); // 関連性がなければ表示しない
+        return;
+      }
+
       const truncatedPrediction = truncatePrediction(fullPredictionText);
-      
-      // 現在のコンテンツの末尾と予測が同じ場合は表示しない
+
+      // 繰り返しチェック (既存)
       if (content.endsWith(truncatedPrediction.trim())) {
         setPrediction('');
       } else {
         setPrediction(truncatedPrediction);
       }
-    } catch (error) {
-      console.error('Prediction error:', error);
+    } catch (error: any) {
+      if (error.name !== 'AbortError') {
+        console.error('Prediction error in getPrediction:', error);
+        setPrediction(''); // Abort以外のエラーで予測をクリア
+      }
     } finally {
-      setIsLoading(false);
+      // Abortされていなければローディング解除
+      if (!signal.aborted) {
+         setIsLoading(false);
+      }
+      // このリクエストに対応するControllerであればRefをクリア
+      if (abortControllerRef.current?.signal === signal) {
+        abortControllerRef.current = null;
+      }
     }
   };
 
-  // 内容が変更されたときに予測を取得
+  // 内容が変更されたときに予測を取得 (debounce時間とAbort処理を追加)
   useEffect(() => {
+    const currentText = content; // トリガー時のテキストを保持
     const timer = setTimeout(() => {
-      // 末尾が改行、半角スペース、全角スペースの場合は予測しない
-      const lastChar = content.slice(-1);
+      const lastChar = currentText.slice(-1);
       const shouldPreventPrediction = lastChar === '\n' || lastChar === ' ' || lastChar === '　';
 
-      // 予測を受け入れた直後でなく、コンテンツがあり、IME入力中でない場合に予測取得
-      if (!predictionAcceptedRef.current && content && !isIMEComposing && !shouldPreventPrediction) {
-        getPrediction(content);
+      if (!predictionAcceptedRef.current && currentText && !isIMEComposing && !shouldPreventPrediction) {
+        // 前のリクエストがあればキャンセル
+        abortControllerRef.current?.abort();
+        // 新しいAbortControllerを作成してRefに保存
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        
+        // リクエスト時のテキストとsignalを渡す
+        getPrediction(currentText, controller.signal);
+        
       } else if (predictionAcceptedRef.current) {
-        // フラグが立っていたら、ここでリセットする
         predictionAcceptedRef.current = false;
-      } else {
-        // 内容が空 or IME入力中 or 末尾が改行/スペースの場合も予測をクリア
         setPrediction('');
+        // 不要になったかもしれない進行中のリクエストをキャンセル
+        abortControllerRef.current?.abort(); 
+        abortControllerRef.current = null;
+      } else {
+        setPrediction('');
+        // 不要になったかもしれない進行中のリクエストをキャンセル
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
       }
-    }, 500); // デバウンス処理
+    }, 300); // デバウンス時間を短縮 (300ms)
 
-    return () => clearTimeout(timer);
+    // クリーンアップ関数
+    return () => {
+      clearTimeout(timer);
+      // コンポーネントアンマウント時や依存配列変更時にもキャンセル
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
   }, [content, isIMEComposing]);
 
   // テキスト入力ハンドラー
