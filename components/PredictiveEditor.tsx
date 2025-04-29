@@ -118,8 +118,9 @@ async function fetchPrediction(text: string, signal: AbortSignal, modelName: str
 // 予測テキストを短縮するヘルパー関数
 function truncatePrediction(text: string): string {
   if (!text) return '';
-  // 日本語の句点、英語のピリオド、感嘆符、疑問符で分割
-  const sentenceEndings = /[.。!?]/;
+  
+  // 複数の文末記号に対応
+  const sentenceEndings = /[.。!?！？]/;
   const match = text.match(sentenceEndings);
   
   if (match && match.index !== undefined) {
@@ -311,7 +312,10 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     }
 
     const timer = setTimeout(() => {
-      if (content && !isIMEComposing) {
+      // 改行で終わる場合は予測を出さない
+      const endsWithNewline = content.endsWith('\n');
+      
+      if (content && !isIMEComposing && !endsWithNewline) {
         // 前のリクエストがあればキャンセル
         abortControllerRef.current?.abort();
         // 新しいAbortControllerを作成
@@ -356,8 +360,8 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
 
   // キー押下ハンドラー
   const handleKeyDown = (e: any) => {
-    // Tab/Enterで予測適用
-    if ((e.key === 'Tab' || e.key === 'Enter') && prediction && !isIMEComposing) {
+    // Tabキーで予測適用、Enterキーは改行(Shift+Enterの場合のみ予測採用)
+    if ((e.key === 'Tab' || (e.key === 'Enter' && e.shiftKey)) && prediction && !isIMEComposing) {
       e.preventDefault();
       // 予測テキストを挿入
       const newContent = content + prediction;
@@ -447,6 +451,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           background: white;
           position: relative;
           line-height: 1.5;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .prediction-overlay {
           position: absolute;
@@ -458,17 +463,20 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           pointer-events: none;
           white-space: pre-wrap;
           word-break: break-word;
-          font: inherit;
           overflow: hidden;
           line-height: 1.5;
+          z-index: 10;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .invisible-content {
           visibility: hidden;
           white-space: pre-wrap;
           line-height: 1.5;
+          display: inline;
         }
         .prediction-container {
           display: inline;
+          position: relative;
         }
         .settings-panel {
           background: #f8fafc;
@@ -487,6 +495,26 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           display: inline-block;
           width: 3rem;
           text-align: center;
+        }
+        .help-toast {
+          position: absolute;
+          bottom: 4rem;
+          left: 1rem;
+          background-color: white;
+          background-opacity: 0.9;
+          padding: 0.25rem 0.5rem;
+          border-radius: 0.25rem;
+          box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+          font-size: 0.75rem;
+          color: #4b5563;
+          z-index: 30;
+        }
+        kbd {
+          background-color: #f1f5f9;
+          border-radius: 0.25rem;
+          padding: 0.125rem 0.25rem;
+          font-size: 0.7rem;
+          border: 1px solid #cbd5e1;
         }
       `}</style>
 
@@ -599,8 +627,8 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             </div>
           )}
           {prediction && !isIMEComposing && (
-            <div className="absolute bottom-4 left-4 text-sm text-gray-500">
-              <span>Tab/Enterキーで予測を採用</span>
+            <div className="help-toast">
+              <span><kbd>Tab</kbd>キーで予測を採用 / <kbd>Shift</kbd>+<kbd>Enter</kbd>でも採用可能</span>
             </div>
           )}
         </div>
