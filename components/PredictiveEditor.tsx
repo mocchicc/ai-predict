@@ -182,11 +182,18 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         }
         .prediction-overlay {
           position: absolute;
-          left: 1rem;
-          top: 1rem;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          padding: 1rem;
           pointer-events: none;
           white-space: pre-wrap;
           word-break: break-word;
+          font: inherit;
+        }
+        .invisible-content {
+          visibility: hidden;
         }
       `}</style>
 
@@ -235,11 +242,10 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             onKeyDown={handleKeyDown}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
-          >
-            {content}
-          </div>
+          >{content}</div>
           {prediction && !isIMEComposing && (
             <div className="prediction-overlay">
+              <span className="invisible-content">{content}</span>
               <span className="prediction-text">{prediction}</span>
             </div>
           )}
