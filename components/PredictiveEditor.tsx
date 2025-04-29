@@ -481,6 +481,40 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     };
   }, []);
 
+  // エディタの内容変更を監視し、予測オーバーレイの位置を調整
+  useEffect(() => {
+    if (!editorRef.current) return;
+    
+    // MutationObserverを設定してDOM変更を監視
+    const observer = new MutationObserver(() => {
+      // 予測オーバーレイを更新
+      const overlay = document.querySelector('.prediction-overlay');
+      if (overlay && prediction && !isIMEComposing) {
+        // 強制的に再レンダリング
+        forceUpdate();
+      }
+    });
+    
+    // 監視設定
+    observer.observe(editorRef.current, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+    
+    return () => {
+      observer.disconnect();
+    };
+  }, [prediction, isIMEComposing]);
+  
+  // 強制再レンダリング用
+  const forceUpdateRef = useRef(0);
+  const forceUpdate = () => {
+    forceUpdateRef.current = forceUpdateRef.current + 1;
+    // ステートを更新して再レンダリングを強制
+    setContent(prev => prev);
+  };
+
   // テキストをクリアする
   const clearText = () => {
     setContent('');
@@ -547,10 +581,13 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           line-height: 1.5;
           display: inline;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          min-width: 1px; /* 空の場合にも最小幅を確保 */
         }
         .prediction-container {
           display: inline;
           position: relative;
+          white-space: pre-wrap;
+          word-break: break-word;
         }
         .settings-panel {
           background: #f8fafc;
@@ -697,7 +734,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
               maxHeight: `${editorRef.current?.clientHeight || 0}px`,
               overflow: 'hidden'
             }}>
-              <span className="invisible-content">{content}</span>
+              <div className="invisible-content">{content}</div>
               <span className="prediction-container">
                 <span className="prediction-text">{prediction}</span>
               </span>
