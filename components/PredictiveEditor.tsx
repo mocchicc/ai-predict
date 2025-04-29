@@ -74,13 +74,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     const savedContent = getFromLocalStorage();
     if (savedContent) {
       setContent(savedContent);
-      
-      // エディタに内容を反映
+      // 初期ロード時にDOMも更新
       if (editorRef.current) {
         editorRef.current.innerText = savedContent;
       }
     }
-  }, []);
+  }, []); // Mount時に一度だけ実行
 
   // コンテンツが変更されたらローカルストレージに保存
   useEffect(() => {
@@ -124,21 +123,30 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
 
   // テキスト入力ハンドラー
   const handleInput = (e: any) => {
-    if (!isIMEComposing) {
-      const newContent = e.currentTarget.innerText;
-      setContent(newContent);
-    }
+    // DOM -> State の同期
+    const newContent = e.currentTarget.innerText;
+    setContent(newContent);
   };
 
   // キー押下ハンドラー
   const handleKeyDown = (e: any) => {
-    if (e.key === 'Tab' || e.key === 'Enter') {
+    if ((e.key === 'Tab' || e.key === 'Enter') && prediction && !isIMEComposing) {
       e.preventDefault();
-      if (prediction && !isIMEComposing) {
-        // 予測テキストを挿入
-        const newContent = content + prediction;
-        setContent(newContent);
-        setPrediction('');
+      // 予測テキストを挿入
+      const newContent = content + prediction;
+      setContent(newContent);
+      setPrediction('');
+      
+      // State変更後にDOMも手動更新 & カーソル移動
+      if (editorRef.current) {
+        editorRef.current.innerText = newContent;
+        // カーソルを末尾に移動
+        const range = document.createRange();
+        const sel = window.getSelection();
+        range.selectNodeContents(editorRef.current);
+        range.collapse(false); // 末尾にカーソルを移動
+        sel?.removeAllRanges();
+        sel?.addRange(range);
       }
     }
   };
@@ -147,7 +155,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const handleCompositionStart = () => setIsIMEComposing(true);
   const handleCompositionEnd = (e: any) => {
     setIsIMEComposing(false);
-    // IME確定後のテキストでコンテンツを更新
+    // IME入力完了後、最終的なテキストでコンテンツを更新 (DOM -> State)
     setContent(e.currentTarget.innerText);
   };
 
@@ -155,6 +163,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const clearText = () => {
     setContent('');
     setPrediction('');
+    // State変更後にDOMも手動更新
     if (editorRef.current) {
       editorRef.current.innerText = '';
     }
@@ -242,7 +251,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             onKeyDown={handleKeyDown}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
-          >{content}</div>
+          />
           {prediction && !isIMEComposing && (
             <div className="prediction-overlay">
               <span className="invisible-content">{content}</span>
