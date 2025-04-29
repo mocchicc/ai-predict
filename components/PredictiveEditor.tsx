@@ -68,6 +68,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const editorRef = useRef<HTMLDivElement>(null);
   const [markdown, setMarkdown] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [cursorPosition, setCursorPosition] = useState(0);
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -125,25 +126,37 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   // テキスト入力ハンドラー
   const handleInput = (e: any) => {
     if (!isIMEComposing) {
-      setContent(e.currentTarget.innerText);
+      const newContent = e.currentTarget.innerText;
+      setContent(newContent);
+      
+      // カーソル位置を更新
+      const selection = window.getSelection();
+      if (selection && selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0);
+        setCursorPosition(range.startOffset);
+      }
     }
   };
 
   // キー押下ハンドラー
   const handleKeyDown = (e: any) => {
-    if ((e.key === 'Tab' || e.key === 'Enter') && prediction && !isIMEComposing) {
+    if (e.key === 'Tab' || e.key === 'Enter') {
       e.preventDefault();
-      setContent(content + prediction);
-      setPrediction('');
-      
-      // カーソルを末尾に移動
-      if (editorRef.current) {
-        const range = document.createRange();
-        const sel = window.getSelection();
-        range.selectNodeContents(editorRef.current);
-        range.collapse(false);
-        sel?.removeAllRanges();
-        sel?.addRange(range);
+      if (prediction && !isIMEComposing) {
+        // 予測テキストを挿入
+        const newContent = content + prediction;
+        setContent(newContent);
+        setPrediction('');
+        
+        // カーソルを末尾に移動
+        if (editorRef.current) {
+          const range = document.createRange();
+          const sel = window.getSelection();
+          range.selectNodeContents(editorRef.current);
+          range.collapse(false);
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        }
       }
     }
   };
@@ -163,6 +176,17 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       editorRef.current.innerText = '';
     }
     localStorage.removeItem(LOCAL_STORAGE_KEY);
+  };
+
+  // 予測テキストを表示するためのHTMLを生成
+  const renderContentWithPrediction = () => {
+    if (!prediction || isIMEComposing) {
+      return content;
+    }
+
+    return (
+      content + prediction
+    );
   };
 
   return (
@@ -212,10 +236,11 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             onKeyDown={handleKeyDown}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
+            dangerouslySetInnerHTML={{ __html: renderContentWithPrediction() }}
           ></div>
           {prediction && !isIMEComposing && (
             <div className="absolute bottom-4 left-4 text-sm text-gray-500">
-              <span>Tab/Enterキーで "{prediction}" を入力</span>
+              <span>Tab/Enterキーで予測を採用</span>
             </div>
           )}
         </div>

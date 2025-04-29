@@ -2,9 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   swcMinify: true,
-  // 静的エクスポート用の設定
-  output: 'export',
-  // 画像最適化を無効化（静的エクスポート時に必要）
+  // 画像最適化を無効化
   images: { unoptimized: true }
 };
 
