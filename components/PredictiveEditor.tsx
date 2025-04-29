@@ -378,7 +378,17 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     if ((e.key === 'Tab' || (e.key === 'Enter' && e.shiftKey)) && prediction && !isIMEComposing) {
       e.preventDefault();
       // 予測テキストを挿入
-      const newContent = content + prediction;
+      let newContent = content;
+      
+      // 英語入力時、末尾がスペースでない場合はスペースを追加
+      const isEnglishInput = /[a-zA-Z]$/.test(content); // 最後の文字が英字かどうか
+      const endsWithSpace = content.endsWith(' ');
+      
+      if (isEnglishInput && !endsWithSpace) {
+        newContent = content + ' '; // スペースを追加
+      }
+      
+      newContent = newContent + prediction;
       setContent(newContent);
       setPrediction('');
       predictionAcceptedRef.current = true; // 予測を受け入れたフラグを立てる
@@ -512,10 +522,9 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         }
         .help-toast {
           position: absolute;
-          bottom: 4rem;
-          left: 1rem;
-          background-color: white;
-          background-opacity: 0.9;
+          bottom: 0.5rem;
+          right: 0.5rem;
+          background-color: rgba(255, 255, 255, 0.9);
           padding: 0.25rem 0.5rem;
           border-radius: 0.25rem;
           box-shadow: 0 1px 3px rgba(0,0,0,0.1);
