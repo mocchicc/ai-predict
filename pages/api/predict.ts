@@ -49,7 +49,8 @@ export default async function handler(
       ],
       // 設定ファイルからtemperatureを使用
       temperature: aiConfig.temperature,
-      max_tokens: 100, // max_tokensはAPI側で固定するか、configに追加するか検討
+      // 設定ファイルからmaxTokensを使用
+      max_tokens: aiConfig.maxTokens,
       top_p: 1,
     });
 
