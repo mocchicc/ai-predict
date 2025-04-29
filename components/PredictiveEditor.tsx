@@ -59,6 +59,23 @@ async function fetchPrediction(text: string): Promise<string> {
   }
 }
 
+// 予測テキストを短縮するヘルパー関数
+function truncatePrediction(text: string): string {
+  if (!text) return '';
+  // 日本語の句点、英語のピリオド、感嘆符、疑問符で分割
+  const sentenceEndings = /[.。!?]/;
+  const match = text.match(sentenceEndings);
+  
+  if (match && match.index !== undefined) {
+    // 最初の文末文字が見つかった場合、そこまでを返す（文末文字も含む）
+    return text.substring(0, match.index + 1);
+  } else {
+    // 文末文字が見つからない場合、最初の数単語（例: 10単語）に制限する
+    const words = text.split(/\s+/); // スペースで単語分割
+    return words.slice(0, 10).join(' ');
+  }
+}
+
 export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps) {
   // ローカルストレージから初期コンテンツを取得
   const [content, setContent] = useState('');
@@ -99,8 +116,10 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
       await delay(300); // 300ms間隔でAPIを呼び出す
 
-      const predictionText = await fetchPrediction(text);
-      setPrediction(predictionText);
+      const fullPredictionText = await fetchPrediction(text);
+      // 予測テキストを短縮してからセットする
+      const truncatedPrediction = truncatePrediction(fullPredictionText);
+      setPrediction(truncatedPrediction);
     } catch (error) {
       console.error('Prediction error:', error);
     } finally {
