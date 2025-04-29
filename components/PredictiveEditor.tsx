@@ -130,6 +130,9 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const [showUsageTotal, setShowUsageTotal] = useLocalState(false);
   // 詳細テキスト開閉用
   const [showDetailIndex, setShowDetailIndex] = useLocalState<number|null>(null);
+  // 最後のリクエストテキストを記憶
+  const lastRequestTextRef = useRef('');
+  const [cursorPosition, setCursorPosition] = useState<number | null>(null);
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -150,6 +153,21 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     }
   }, [content]);
 
+  // カーソル位置を追跡する関数
+  const trackCursorPosition = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return;
+    
+    const range = selection.getRangeAt(0);
+    const preCaretRange = range.cloneRange();
+    if (editorRef.current) {
+      preCaretRange.selectNodeContents(editorRef.current);
+      preCaretRange.setEnd(range.endContainer, range.endOffset);
+      const position = preCaretRange.toString().length;
+      setCursorPosition(position);
+    }
+  };
+
   // キャレット直前までのテキストで予測
   const getPrediction = async (requestText: string, signal: AbortSignal) => {
     // リクエスト開始前にAbortされていないか確認
@@ -163,6 +181,10 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         setUsage(undefined);
         return;
       }
+      
+      // リクエストテキストを保存
+      lastRequestTextRef.current = content;
+      
       const result = await fetchPrediction(content, signal);
       const fullPredictionText = result.prediction;
       setUsage(result.usage);
@@ -174,8 +196,8 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         return;
       }
 
-      // ★関連性チェック: 現在のcontentがリクエスト時のテキストで始まっているか？
-      if (!content.startsWith(content)) {
+      // 関連性チェック: 現在のcontentがリクエスト時のテキストと一致するか確認
+      if (content !== lastRequestTextRef.current) {
         setPrediction(''); // 関連性がなければ表示しない
         setUsage(undefined);
         return;
@@ -200,6 +222,8 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
               prompt: content
             }
           ]);
+          
+          // 積算に加算
           setUsageTotal(prev => ({
             prompt: prev.prompt + (result.usage?.prompt_tokens ?? 0),
             completion: prev.completion + (result.usage?.completion_tokens ?? 0),
@@ -207,46 +231,32 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           }));
         }
       }
-    } catch (error: any) {
-      if (error.name !== 'AbortError') {
-        console.error('Prediction error in getPrediction:', error);
-        setPrediction(''); // Abort以外のエラーで予測をクリア
-        setUsage(undefined);
-      }
+    } catch (error) {
+      console.error('Prediction error:', error);
+      setPrediction('');
+      setUsage(undefined);
     } finally {
-      // Abortされていなければローディング解除
-      if (!signal.aborted) {
-         setIsLoading(false);
-      }
-      // このリクエストに対応するControllerであればRefをクリア
-      if (abortControllerRef.current?.signal === signal) {
-        abortControllerRef.current = null;
-      }
+      setIsLoading(false);
     }
   };
 
-  // 内容が変更されたときに予測を取得 (debounce時間とAbort処理を追加)
+  // テキスト入力に応じて予測を取得
   useEffect(() => {
-    const currentText = content; // トリガー時のテキストを保持
-    const timer = setTimeout(() => {
-      const lastChar = currentText.slice(-1);
-      const shouldPreventPrediction = lastChar === '\n' || lastChar === ' ' || lastChar === '　';
+    if (isIMEComposing || predictionAcceptedRef.current) {
+      predictionAcceptedRef.current = false; // 次のタイミングのために戻す
+      return;
+    }
 
-      if (!predictionAcceptedRef.current && currentText && !isIMEComposing && !shouldPreventPrediction) {
+    const timer = setTimeout(() => {
+      if (content && !isIMEComposing) {
         // 前のリクエストがあればキャンセル
         abortControllerRef.current?.abort();
-        // 新しいAbortControllerを作成してRefに保存
+        // 新しいAbortControllerを作成
         const controller = new AbortController();
         abortControllerRef.current = controller;
         
-        // リクエスト時のテキストとsignalを渡す
-        getPrediction(currentText, controller.signal);
-        
-      } else if (predictionAcceptedRef.current) {
-        predictionAcceptedRef.current = false;
-        setPrediction('');
-        // 不要になったかもしれない進行中のリクエストをキャンセル
-        abortControllerRef.current?.abort(); 
+        // 予測を取得
+        getPrediction(content, controller.signal);
         abortControllerRef.current = null;
       } else {
         setPrediction('');
@@ -276,10 +286,14 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     if (newContent === '') {
       setPrediction('');
     }
+    
+    // カーソル位置を追跡
+    trackCursorPosition();
   };
 
   // キー押下ハンドラー
   const handleKeyDown = (e: any) => {
+    // Tab/Enterで予測適用
     if ((e.key === 'Tab' || e.key === 'Enter') && prediction && !isIMEComposing) {
       e.preventDefault();
       // 予測テキストを挿入
@@ -298,8 +312,25 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         range.collapse(false); // 末尾にカーソルを移動
         sel?.removeAllRanges();
         sel?.addRange(range);
+        
+        // カーソル位置を更新
+        trackCursorPosition();
       }
+      return;
     }
+    
+    // 上下左右キーでのカーソル移動を追跡
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      // 非同期で実行しないとSelectionの更新が反映されない
+      setTimeout(() => {
+        trackCursorPosition();
+      }, 0);
+    }
+  };
+
+  // クリックハンドラーでカーソル位置を追跡
+  const handleClick = () => {
+    trackCursorPosition();
   };
 
   // IME 入力検出ハンドラー
@@ -309,6 +340,9 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     setIsIMEComposing(false);
     // IME入力完了後、最終的なテキストでコンテンツを更新 (DOM -> State)
     setContent(e.currentTarget.innerText);
+    
+    // カーソル位置を追跡
+    trackCursorPosition();
   };
 
   // テキストをクリアする
@@ -343,6 +377,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           outline: none;
           background: white;
           position: relative;
+          line-height: 1.5;
         }
         .prediction-overlay {
           position: absolute;
@@ -355,9 +390,16 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           white-space: pre-wrap;
           word-break: break-word;
           font: inherit;
+          overflow: hidden;
+          line-height: 1.5;
         }
         .invisible-content {
           visibility: hidden;
+          white-space: pre-wrap;
+          line-height: 1.5;
+        }
+        .prediction-container {
+          display: inline;
         }
       `}</style>
 
@@ -404,13 +446,16 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             suppressContentEditableWarning
             onInput={handleInput}
             onKeyDown={handleKeyDown}
+            onClick={handleClick}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
           />
           {prediction && !isIMEComposing && (
             <div className="prediction-overlay">
               <span className="invisible-content">{content}</span>
-              <span className="prediction-text">{prediction}</span>
+              <span className="prediction-container">
+                <span className="prediction-text">{prediction}</span>
+              </span>
             </div>
           )}
           {prediction && !isIMEComposing && (
@@ -428,7 +473,13 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       </div>
 
       <div className="flex justify-between items-center mt-4 mb-2">
-        <div></div>
+        <div>
+          {content && (
+            <span className="text-xs text-gray-500">
+              文字数: {content.length} 文字
+            </span>
+          )}
+        </div>
         <button
           onClick={clearText}
           className="bg-red-100 text-red-600 hover:bg-red-200 px-3 py-1 rounded-md text-sm font-medium"
@@ -453,7 +504,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         {usageLog.length > 0 && (
           <div className="mt-2 p-2 bg-gray-50 dark:bg-gray-800 rounded border text-xs">
             <div style={{display:'flex',alignItems:'center',cursor:'pointer'}} onClick={()=>setShowUsageTotal(v=>!v)}>
-              <span style={{fontWeight:'bold',marginRight:8}}>▼</span>🔎 <strong>トークン使用量（積算）</strong>
+              <span style={{fontWeight:'bold',marginRight:8}}>{showUsageTotal ? '▼' : '▶'}</span>🔎 <strong>トークン使用量（積算）</strong>
             </div>
             {showUsageTotal && (
               <>
