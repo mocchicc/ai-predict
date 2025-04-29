@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MarkdownPreview } from './MarkdownPreview';
 import { useState as useLocalState } from 'react';
+import aiConfig, { getModelConfig } from '../src/config/ai';
 
 interface PredictiveEditorProps {
   initialContent?: string;
@@ -8,6 +9,13 @@ interface PredictiveEditorProps {
 
 // ローカルストレージ関連の関数
 const LOCAL_STORAGE_KEY = 'aipredict-content';
+const SETTINGS_STORAGE_KEY = 'aipredict-settings';
+
+// ローカル保存設定情報
+interface EditorSettings {
+  modelName: string;
+  temperature: number;
+}
 
 function saveToLocalStorage(content: string) {
   if (typeof window !== 'undefined') {
@@ -22,6 +30,26 @@ function getFromLocalStorage(): string {
   return '';
 }
 
+function saveSettingsToLocalStorage(settings: EditorSettings) {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  }
+}
+
+function getSettingsFromLocalStorage(): EditorSettings {
+  if (typeof window !== 'undefined') {
+    const savedSettings = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (savedSettings) {
+      return JSON.parse(savedSettings);
+    }
+  }
+  // デフォルト設定を返す
+  return {
+    modelName: aiConfig.modelName,
+    temperature: aiConfig.temperature
+  };
+}
+
 // 予測テキスト取得用の関数 (AbortSignalを受け取るように変更)
 type FetchPredictionResult = {
   prediction: string;
@@ -32,7 +60,7 @@ type FetchPredictionResult = {
   };
 };
 
-async function fetchPrediction(text: string, signal: AbortSignal): Promise<FetchPredictionResult> {
+async function fetchPrediction(text: string, signal: AbortSignal, modelName: string, temperature: number): Promise<FetchPredictionResult> {
   try {
     // ローカル開発環境かどうかを判断
     // 静的なHTMLとして書き出す場合は、APIではなくダミーデータを使用
@@ -43,7 +71,11 @@ async function fetchPrediction(text: string, signal: AbortSignal): Promise<Fetch
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ 
+          text,
+          modelName,
+          temperature
+        }),
         signal, // AbortSignalをfetchに渡す
       });
 
@@ -64,7 +96,14 @@ async function fetchPrediction(text: string, signal: AbortSignal): Promise<Fetch
         'この技術によって、執筆作業が大幅に効率化されます。'
       ];
       const randomIndex = Math.floor(Math.random() * dummyResponses.length);
-      return { prediction: dummyResponses[randomIndex] };
+      return { 
+        prediction: dummyResponses[randomIndex],
+        usage: {
+          prompt_tokens: Math.floor(Math.random() * 50) + 10,
+          completion_tokens: Math.floor(Math.random() * 20) + 5,
+          total_tokens: Math.floor(Math.random() * 70) + 15
+        }
+      };
     }
   } catch (error: any) {
     if (error.name === 'AbortError') {
@@ -98,12 +137,11 @@ type TokenUsage = {
   completion_tokens: number;
   total_tokens: number;
   prompt: string;
+  modelName: string; // 使用したモデル名を追加
 };
 
-// トークン単価（USD）
-const INPUT_TOKEN_USD = 0.40 / 1_000_000;
-const OUTPUT_TOKEN_USD = 1.60 / 1_000_000;
-const USD_TO_JPY = 150;
+// USD/JPY為替レート
+const USD_TO_JPY = aiConfig.usdToJpy;
 
 function toJPY(usd: number): string {
   return `¥${(usd * USD_TO_JPY).toFixed(4)}`;
@@ -113,7 +151,7 @@ function toUSD(usd: number): string {
 }
 
 export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps) {
-  // ローカルストレージから初期コンテンツを取得
+  // ローカルストレージから初期コンテンツと設定を取得
   const [content, setContent] = useState('');
   const [prediction, setPrediction] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -132,7 +170,18 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const [showDetailIndex, setShowDetailIndex] = useLocalState<number|null>(null);
   // 最後のリクエストテキストを記憶
   const lastRequestTextRef = useRef('');
+  // カーソル位置
   const [cursorPosition, setCursorPosition] = useState<number | null>(null);
+  // 設定パネル
+  const [showSettings, setShowSettings] = useState(false);
+  // モデル設定
+  const [modelName, setModelName] = useState(aiConfig.modelName);
+  const [temperature, setTemperature] = useState(aiConfig.temperature);
+  
+  // 現在選択されているモデルの設定を取得
+  const currentModelConfig = getModelConfig(modelName);
+  const inputTokenPrice = currentModelConfig.inputTokenPrice / 1_000_000;
+  const outputTokenPrice = currentModelConfig.outputTokenPrice / 1_000_000;
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -144,6 +193,11 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         editorRef.current.innerText = savedContent;
       }
     }
+    
+    // 設定の読み込み
+    const savedSettings = getSettingsFromLocalStorage();
+    setModelName(savedSettings.modelName);
+    setTemperature(savedSettings.temperature);
   }, []); // Mount時に一度だけ実行
 
   // コンテンツが変更されたらローカルストレージに保存
@@ -152,6 +206,14 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       saveToLocalStorage(content);
     }
   }, [content]);
+  
+  // 設定が変更されたらローカルストレージに保存
+  useEffect(() => {
+    saveSettingsToLocalStorage({
+      modelName,
+      temperature
+    });
+  }, [modelName, temperature]);
 
   // カーソル位置を追跡する関数
   const trackCursorPosition = () => {
@@ -185,7 +247,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
       // リクエストテキストを保存
       lastRequestTextRef.current = content;
       
-      const result = await fetchPrediction(content, signal);
+      const result = await fetchPrediction(content, signal, modelName, temperature);
       const fullPredictionText = result.prediction;
       setUsage(result.usage);
 
@@ -219,7 +281,8 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
               prompt_tokens: result.usage?.prompt_tokens ?? 0,
               completion_tokens: result.usage?.completion_tokens ?? 0,
               total_tokens: result.usage?.total_tokens ?? 0,
-              prompt: content
+              prompt: content,
+              modelName: modelName // 使用したモデル名を記録
             }
           ]);
           
@@ -359,6 +422,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     localStorage.removeItem(LOCAL_STORAGE_KEY);
   };
 
+  // 温度値を変更するハンドラー
+  const handleTemperatureChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = parseFloat(e.target.value);
+    setTemperature(value);
+  };
+
   return (
     <div className="editor-container">
       <style jsx>{`
@@ -401,6 +470,24 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         .prediction-container {
           display: inline;
         }
+        .settings-panel {
+          background: #f8fafc;
+          border: 1px solid #e2e8f0;
+          border-radius: 0.5rem;
+          padding: 1rem;
+          margin-bottom: 1rem;
+        }
+        .temperature-slider {
+          width: 100%;
+          margin: 0.5rem 0;
+        }
+        .temperature-value {
+          font-size: 0.875rem;
+          font-weight: 500;
+          display: inline-block;
+          width: 3rem;
+          text-align: center;
+        }
       `}</style>
 
       <div className="flex justify-between items-center mb-4">
@@ -410,6 +497,12 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             <div className={`w-3 h-3 rounded-full mr-2 ${isLoading ? 'bg-yellow-400' : 'bg-green-500'}`}></div>
             <span className="text-sm">{isLoading ? '予測中...' : '準備完了'}</span>
           </div>
+          <button 
+            onClick={() => setShowSettings(!showSettings)} 
+            className="text-sm bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded"
+          >
+            ⚙️ 設定
+          </button>
           <div className="flex gap-2">
             <label className="inline-flex items-center cursor-pointer">
               <input 
@@ -436,6 +529,53 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
           </div>
         </div>
       </div>
+      
+      {showSettings && (
+        <div className="settings-panel mb-4">
+          <h3 className="text-sm font-semibold mb-2">AIモデル設定</h3>
+          
+          <div className="mb-3">
+            <label className="block text-sm mb-1">モデル:</label>
+            <select 
+              value={modelName} 
+              onChange={(e) => setModelName(e.target.value)}
+              className="w-full p-2 border rounded"
+            >
+              {aiConfig.availableModels.map(model => (
+                <option key={model.name} value={model.name}>
+                  {model.displayName} - {model.description}
+                </option>
+              ))}
+            </select>
+          </div>
+          
+          <div className="mb-2">
+            <label className="block text-sm mb-1">
+              Temperature (多様性): <span className="temperature-value">{temperature.toFixed(1)}</span>
+            </label>
+            <input 
+              type="range" 
+              min="0" 
+              max="1" 
+              step="0.1"
+              value={temperature}
+              onChange={handleTemperatureChange}
+              className="temperature-slider"
+            />
+            <div className="flex justify-between text-xs text-gray-500">
+              <span>精確 (0.0)</span>
+              <span>バランス (0.5)</span>
+              <span>創造的 (1.0)</span>
+            </div>
+          </div>
+          
+          <div className="mt-3 pt-2 border-t text-xs text-gray-500">
+            <p>現在のモデル: <strong>{currentModelConfig.displayName}</strong></p>
+            <p>入力トークン単価: ${currentModelConfig.inputTokenPrice}/百万トークン</p>
+            <p>出力トークン単価: ${currentModelConfig.outputTokenPrice}/百万トークン</p>
+          </div>
+        </div>
+      )}
 
       <div className={`${showPreview && markdown ? 'flex gap-4' : ''}`}>
         <div className={`relative mb-4 ${showPreview && markdown ? 'w-1/2' : 'w-full'}`}>
@@ -493,11 +633,11 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         <p>💡 <strong>操作方法:</strong> Tab または Enter キーで予測テキストを挿入できます。</p>
         {usage && (
           <div className="mt-2 p-2 bg-gray-50 dark:bg-gray-800 rounded border text-xs">
-            <div>🔎 <strong>トークン使用量（直近）</strong></div>
+            <div>🔎 <strong>トークン使用量（直近）- {currentModelConfig.displayName}</strong></div>
             <div>
-              入力: {usage.prompt_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.prompt_tokens * INPUT_TOKEN_USD)} / {toUSD(usage.prompt_tokens * INPUT_TOKEN_USD)}）</span><br />
-              出力: {usage.completion_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.completion_tokens * OUTPUT_TOKEN_USD)} / {toUSD(usage.completion_tokens * OUTPUT_TOKEN_USD)}）</span><br />
-              合計: {usage.total_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.prompt_tokens * INPUT_TOKEN_USD + usage.completion_tokens * OUTPUT_TOKEN_USD)} / {toUSD(usage.prompt_tokens * INPUT_TOKEN_USD + usage.completion_tokens * OUTPUT_TOKEN_USD)}）</span>
+              入力: {usage.prompt_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.prompt_tokens * inputTokenPrice)} / {toUSD(usage.prompt_tokens * inputTokenPrice)}）</span><br />
+              出力: {usage.completion_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.completion_tokens * outputTokenPrice)} / {toUSD(usage.completion_tokens * outputTokenPrice)}）</span><br />
+              合計: {usage.total_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.prompt_tokens * inputTokenPrice + usage.completion_tokens * outputTokenPrice)} / {toUSD(usage.prompt_tokens * inputTokenPrice + usage.completion_tokens * outputTokenPrice)}）</span>
             </div>
           </div>
         )}
@@ -509,22 +649,30 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
             {showUsageTotal && (
               <>
                 <div style={{margin:'8px 0'}}>
-                  合計: 入力 {usageTotal.prompt} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usageTotal.prompt * INPUT_TOKEN_USD)} / {toUSD(usageTotal.prompt * INPUT_TOKEN_USD)}）</span> / 出力 {usageTotal.completion} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usageTotal.completion * OUTPUT_TOKEN_USD)} / {toUSD(usageTotal.completion * OUTPUT_TOKEN_USD)}）</span> / 合計 {usageTotal.total} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usageTotal.prompt * INPUT_TOKEN_USD + usageTotal.completion * OUTPUT_TOKEN_USD)} / {toUSD(usageTotal.prompt * INPUT_TOKEN_USD + usageTotal.completion * OUTPUT_TOKEN_USD)}）</span>
+                  合計: 入力 {usageTotal.prompt} トークン / 出力 {usageTotal.completion} トークン / 合計 {usageTotal.total} トークン
                 </div>
                 <div className="mt-2">
-                  {usageLog.map((u, i) => (
-                    <div key={i} style={{marginBottom: 8}}>
-                      <div>
-                        #{i+1} 入力: {u.prompt_tokens} / 出力: {u.completion_tokens} / 合計: {u.total_tokens}
-                        <button style={{marginLeft:8,fontSize:'11px',color:'#0070f3'}} onClick={()=>setShowDetailIndex(showDetailIndex===i?null:i)}>
-                          {showDetailIndex===i ? '▲ 送信テキスト非表示' : '▼ 送信テキスト表示'}
-                        </button>
+                  {usageLog.map((u, i) => {
+                    const modelConfig = getModelConfig(u.modelName);
+                    const inputPrice = modelConfig.inputTokenPrice / 1_000_000;
+                    const outputPrice = modelConfig.outputTokenPrice / 1_000_000;
+                    return (
+                      <div key={i} style={{marginBottom: 8}}>
+                        <div>
+                          #{i+1} {modelConfig.displayName} - 入力: {u.prompt_tokens} / 出力: {u.completion_tokens} / 合計: {u.total_tokens}
+                          <span style={{marginLeft:8,fontSize:'11px',color:'#888'}}>
+                            （{toJPY(u.prompt_tokens * inputPrice + u.completion_tokens * outputPrice)}）
+                          </span>
+                          <button style={{marginLeft:8,fontSize:'11px',color:'#0070f3'}} onClick={()=>setShowDetailIndex(showDetailIndex===i?null:i)}>
+                            {showDetailIndex===i ? '▲ 送信テキスト非表示' : '▼ 送信テキスト表示'}
+                          </button>
+                        </div>
+                        {showDetailIndex===i && (
+                          <div style={{color:'#888', fontSize:'11px', wordBreak:'break-all',marginTop:2}}>{u.prompt}</div>
+                        )}
                       </div>
-                      {showDetailIndex===i && (
-                        <div style={{color:'#888', fontSize:'11px', wordBreak:'break-all',marginTop:2}}>{u.prompt}</div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}

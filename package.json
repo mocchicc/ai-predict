@@ -10,6 +10,7 @@
     "export": "next build && next export"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.40.1",
     "autoprefixer": "^10.4.16",
     "next": "^14.1.0",
     "openai": "^4.0.0",
