@@ -1,5 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import OpenAI from 'openai';
+// 設定ファイルをインポート
+import aiConfig from '../../src/config/ai'; 
 
 type Data = {
   prediction: string;
@@ -29,19 +31,25 @@ export default async function handler(
   try {
     // 予測リクエストを送信
     const completion = await openai.chat.completions.create({
-      model: "gpt-3.5-turbo",
+      // 設定ファイルからモデル名を使用
+      model: aiConfig.modelName,
       messages: [
         {
           "role": "system",
-          "content": "あなたは文章予測AIアシスタントです。ユーザーが入力した日本語の文章の続きを、自然な形で1-2センテンス予測してください。予測は具体的かつ自然な日本語で、入力の文脈を踏まえたものにしてください。余計な説明は不要です。文章の続きのみを出力してください。"
+          // 設定ファイルからプロンプトテンプレートを使用 (プロンプトテンプレート自体に役割指示を含めるのが良い)
+          "content": aiConfig.promptTemplate.replace('{text}', '') // システムプロンプト部分 (textは空で渡す)
         },
         {
           "role": "user",
-          "content": `次の文章の続きを予測してください: ${text}`
+          // ユーザーの入力をプロンプトテンプレートに埋め込む
+          "content": text // テンプレート側で {text} を使う前提の場合、ユーザー入力のみ渡す
+          // もしテンプレートが `{text}` を含まず、単にユーザー入力を渡す形式なら下記:
+          // "content": aiConfig.promptTemplate.replace('{text}', text)
         }
       ],
-      temperature: 0.7,
-      max_tokens: 100,
+      // 設定ファイルからtemperatureを使用
+      temperature: aiConfig.temperature,
+      max_tokens: 100, // max_tokensはAPI側で固定するか、configに追加するか検討
       top_p: 1,
     });
 
