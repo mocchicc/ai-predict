@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MarkdownPreview } from './MarkdownPreview';
+import { useState as useLocalState } from 'react';
 
 interface PredictiveEditorProps {
   initialContent?: string;
@@ -125,6 +126,10 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const [usage, setUsage] = useState<FetchPredictionResult['usage']>();
   const [usageLog, setUsageLog] = useState<TokenUsage[]>([]);
   const [usageTotal, setUsageTotal] = useState<{prompt: number, completion: number, total: number}>({prompt: 0, completion: 0, total: 0});
+  // 積算アコーディオン開閉用
+  const [showUsageTotal, setShowUsageTotal] = useLocalState(false);
+  // 詳細テキスト開閉用
+  const [showDetailIndex, setShowDetailIndex] = useLocalState<number|null>(null);
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -431,30 +436,41 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         <p>💡 <strong>操作方法:</strong> Tab または Enter キーで予測テキストを挿入できます。</p>
         {usage && (
           <div className="mt-2 p-2 bg-gray-50 dark:bg-gray-800 rounded border text-xs">
-            <div>🔎 <strong>トークン使用量</strong></div>
+            <div>🔎 <strong>トークン使用量（直近）</strong></div>
             <div>
-              Input: {usage.prompt_tokens}（{toUSD(usage.prompt_tokens * INPUT_TOKEN_USD)} / {toJPY(usage.prompt_tokens * INPUT_TOKEN_USD)}）<br />
-              Output: {usage.completion_tokens}（{toUSD(usage.completion_tokens * OUTPUT_TOKEN_USD)} / {toJPY(usage.completion_tokens * OUTPUT_TOKEN_USD)}）<br />
-              Total: {usage.total_tokens}（{toUSD(usage.prompt_tokens * INPUT_TOKEN_USD + usage.completion_tokens * OUTPUT_TOKEN_USD)} / {toJPY(usage.prompt_tokens * INPUT_TOKEN_USD + usage.completion_tokens * OUTPUT_TOKEN_USD)}）
+              入力: {usage.prompt_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.prompt_tokens * INPUT_TOKEN_USD)} / {toUSD(usage.prompt_tokens * INPUT_TOKEN_USD)}）</span><br />
+              出力: {usage.completion_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.completion_tokens * OUTPUT_TOKEN_USD)} / {toUSD(usage.completion_tokens * OUTPUT_TOKEN_USD)}）</span><br />
+              合計: {usage.total_tokens} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usage.prompt_tokens * INPUT_TOKEN_USD + usage.completion_tokens * OUTPUT_TOKEN_USD)} / {toUSD(usage.prompt_tokens * INPUT_TOKEN_USD + usage.completion_tokens * OUTPUT_TOKEN_USD)}）</span>
             </div>
           </div>
         )}
         {usageLog.length > 0 && (
           <div className="mt-2 p-2 bg-gray-50 dark:bg-gray-800 rounded border text-xs">
-            <div>🔎 <strong>トークン使用量（積算）</strong></div>
-            <div>
-              合計: Input {usageTotal.prompt}（{toUSD(usageTotal.prompt * INPUT_TOKEN_USD)} / {toJPY(usageTotal.prompt * INPUT_TOKEN_USD)}） / Output {usageTotal.completion}（{toUSD(usageTotal.completion * OUTPUT_TOKEN_USD)} / {toJPY(usageTotal.completion * OUTPUT_TOKEN_USD)}） / Total {usageTotal.total}（{toUSD(usageTotal.prompt * INPUT_TOKEN_USD + usageTotal.completion * OUTPUT_TOKEN_USD)} / {toJPY(usageTotal.prompt * INPUT_TOKEN_USD + usageTotal.completion * OUTPUT_TOKEN_USD)}）
+            <div style={{display:'flex',alignItems:'center',cursor:'pointer'}} onClick={()=>setShowUsageTotal(v=>!v)}>
+              <span style={{fontWeight:'bold',marginRight:8}}>▼</span>🔎 <strong>トークン使用量（積算）</strong>
             </div>
-            <div className="mt-2">
-              {usageLog.map((u, i) => (
-                <div key={i} style={{marginBottom: 8}}>
-                  <div>
-                    #{i+1} Input: {u.prompt_tokens}（{toUSD(u.prompt_tokens * INPUT_TOKEN_USD)} / {toJPY(u.prompt_tokens * INPUT_TOKEN_USD)}） / Output: {u.completion_tokens}（{toUSD(u.completion_tokens * OUTPUT_TOKEN_USD)} / {toJPY(u.completion_tokens * OUTPUT_TOKEN_USD)}） / Total: {u.total_tokens}（{toUSD(u.prompt_tokens * INPUT_TOKEN_USD + u.completion_tokens * OUTPUT_TOKEN_USD)} / {toJPY(u.prompt_tokens * INPUT_TOKEN_USD + u.completion_tokens * OUTPUT_TOKEN_USD)}）
-                  </div>
-                  <div style={{color:'#888', fontSize:'11px', wordBreak:'break-all'}}>送信テキスト: {u.prompt}</div>
+            {showUsageTotal && (
+              <>
+                <div style={{margin:'8px 0'}}>
+                  合計: 入力 {usageTotal.prompt} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usageTotal.prompt * INPUT_TOKEN_USD)} / {toUSD(usageTotal.prompt * INPUT_TOKEN_USD)}）</span> / 出力 {usageTotal.completion} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usageTotal.completion * OUTPUT_TOKEN_USD)} / {toUSD(usageTotal.completion * OUTPUT_TOKEN_USD)}）</span> / 合計 {usageTotal.total} トークン <span style={{fontSize:'11px',color:'#888'}}>（{toJPY(usageTotal.prompt * INPUT_TOKEN_USD + usageTotal.completion * OUTPUT_TOKEN_USD)} / {toUSD(usageTotal.prompt * INPUT_TOKEN_USD + usageTotal.completion * OUTPUT_TOKEN_USD)}）</span>
                 </div>
-              ))}
-            </div>
+                <div className="mt-2">
+                  {usageLog.map((u, i) => (
+                    <div key={i} style={{marginBottom: 8}}>
+                      <div>
+                        #{i+1} 入力: {u.prompt_tokens} / 出力: {u.completion_tokens} / 合計: {u.total_tokens}
+                        <button style={{marginLeft:8,fontSize:'11px',color:'#0070f3'}} onClick={()=>setShowDetailIndex(showDetailIndex===i?null:i)}>
+                          {showDetailIndex===i ? '▲ 送信テキスト非表示' : '▼ 送信テキスト表示'}
+                        </button>
+                      </div>
+                      {showDetailIndex===i && (
+                        <div style={{color:'#888', fontSize:'11px', wordBreak:'break-all',marginTop:2}}>{u.prompt}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         )}
         {markdown && (
