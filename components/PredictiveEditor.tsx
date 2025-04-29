@@ -157,6 +157,11 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     // DOM -> State の同期
     const newContent = e.currentTarget.innerText;
     setContent(newContent);
+    
+    // 内容が空になったら、予測もクリアする
+    if (newContent === '') {
+      setPrediction('');
+    }
   };
 
   // キー押下ハンドラー
