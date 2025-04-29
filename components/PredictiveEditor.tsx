@@ -68,7 +68,6 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const editorRef = useRef<HTMLDivElement>(null);
   const [markdown, setMarkdown] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [cursorPosition, setCursorPosition] = useState(0);
 
   // 初期化時にローカルストレージから内容を読み込み
   useEffect(() => {
@@ -128,13 +127,6 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
     if (!isIMEComposing) {
       const newContent = e.currentTarget.innerText;
       setContent(newContent);
-      
-      // カーソル位置を保存
-      const selection = window.getSelection();
-      if (selection && selection.rangeCount > 0) {
-        const range = selection.getRangeAt(0);
-        setCursorPosition(range.startOffset);
-      }
     }
   };
 
@@ -147,22 +139,6 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
         const newContent = content + prediction;
         setContent(newContent);
         setPrediction('');
-        
-        // カーソルを予測テキストの末尾に移動
-        if (editorRef.current) {
-          const range = document.createRange();
-          const sel = window.getSelection();
-          const textNode = editorRef.current.firstChild || editorRef.current;
-          range.setStart(textNode, newContent.length);
-          range.setEnd(textNode, newContent.length);
-          sel?.removeAllRanges();
-          sel?.addRange(range);
-          
-          // 予測を一時的に無効化（ユーザーが次の入力を始めるまで）
-          setTimeout(() => {
-            setPrediction('');
-          }, 100);
-        }
       }
     }
   };
@@ -171,6 +147,7 @@ export function PredictiveEditor({ initialContent = '' }: PredictiveEditorProps)
   const handleCompositionStart = () => setIsIMEComposing(true);
   const handleCompositionEnd = (e: any) => {
     setIsIMEComposing(false);
+    // IME確定後のテキストでコンテンツを更新
     setContent(e.currentTarget.innerText);
   };
 
