@@ -91,7 +91,8 @@ export default async function handler(
         ]
       });
 
-      prediction = completion.content[0]?.text?.trim() || '';
+      const firstBlock = completion.content[0];
+      prediction = (firstBlock && 'text' in firstBlock ? firstBlock.text : '').trim();
       // Anthropic APIからのusage情報を抽出
       usage = {
         prompt_tokens: completion.usage?.input_tokens || 0,
